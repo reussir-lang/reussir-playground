@@ -280,6 +280,157 @@ a:focus-visible,
   color: var(--accent);
 }
 
+.source-explorer-shell {
+  scrollbar-color: var(--border-input) transparent;
+  scrollbar-width: thin;
+}
+
+.source-tree {
+  min-width: 100%;
+  padding: 0.4rem 0.3rem 0.75rem;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.source-tree ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.source-tree-row {
+  display: flex;
+  width: 100%;
+  height: 1.65rem;
+  min-width: 0;
+  align-items: center;
+  gap: 0.3rem;
+  border: 1px solid transparent;
+  border-radius: 0.42rem;
+  padding-right: 0.35rem;
+  color: inherit;
+  text-align: left;
+  transition:
+    color 120ms ease,
+    background 120ms ease,
+    border-color 120ms ease;
+}
+
+.source-tree-row:hover {
+  color: var(--text-primary);
+  background: var(--bg-input-hover);
+}
+
+.source-tree-row-active {
+  border-color: color-mix(in srgb, var(--accent) 26%, transparent);
+  color: var(--text-heading);
+  background: var(--accent-soft);
+}
+
+.source-tree-main {
+  padding-left: 0.5rem;
+}
+
+.source-tree-file-icon {
+  color: color-mix(in srgb, var(--accent) 75%, var(--text-secondary));
+}
+
+.source-tree-count {
+  min-width: 1rem;
+  margin-left: auto;
+  border-radius: 999px;
+  padding: 0.08rem 0.28rem;
+  color: var(--accent);
+  background: var(--accent-soft);
+  font-size: 8px;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.monaco-editor .token-reuse-inline {
+  border-radius: 2px;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.monaco-editor .token-reuse-source-range {
+  background: color-mix(in srgb, #4cb7e8 18%, transparent);
+  box-shadow: inset 0 -1px 0 color-mix(in srgb, #4cb7e8 82%, transparent);
+}
+
+.monaco-editor .token-reuse-sink-range {
+  background: color-mix(in srgb, #62d6ad 19%, transparent);
+  box-shadow: inset 0 -1px 0 color-mix(in srgb, #62d6ad 86%, transparent);
+}
+
+.monaco-editor .token-reuse-fresh-range {
+  background: color-mix(in srgb, #e8a449 18%, transparent);
+  box-shadow: inset 0 -1px 0 color-mix(in srgb, #e8a449 86%, transparent);
+}
+
+.monaco-editor .token-reuse-line {
+  width: 3px !important;
+  margin-left: 4px;
+  border-radius: 999px;
+}
+
+.monaco-editor .token-reuse-line.token-reuse-source-range {
+  background: #4cb7e8;
+}
+
+.monaco-editor .token-reuse-line.token-reuse-sink-range {
+  background: #62d6ad;
+}
+
+.monaco-editor .token-reuse-line.token-reuse-fresh-range {
+  background: #e8a449;
+}
+
+.monaco-editor .token-reuse-glyph::before {
+  display: block;
+  width: 7px;
+  height: 7px;
+  margin: 7px auto 0;
+  border: 1px solid var(--editor-bg);
+  border-radius: 999px;
+  content: "";
+}
+
+.monaco-editor .token-reuse-glyph.token-reuse-source-range::before {
+  background: #4cb7e8;
+}
+
+.monaco-editor .token-reuse-glyph.token-reuse-sink-range::before {
+  background: #62d6ad;
+}
+
+.monaco-editor .token-reuse-glyph.token-reuse-fresh-range::before {
+  background: #e8a449;
+}
+
+.token-reuse-arrow-layer {
+  position: absolute;
+  z-index: 8;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.token-reuse-arrow-layer > path {
+  fill: none;
+  stroke: #62d6ad;
+  stroke-width: 1.75;
+  filter: drop-shadow(0 1px 3px color-mix(in srgb, #62d6ad 40%, transparent));
+}
+
+.token-reuse-arrow-layer circle,
+.token-reuse-arrow-layer marker path {
+  fill: #62d6ad;
+}
+
 .editor-divider {
   background: var(--divider);
 }

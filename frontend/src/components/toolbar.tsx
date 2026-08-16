@@ -8,6 +8,7 @@ import { useCompile } from "@/hooks/use-compile";
 import { useTheme } from "@/hooks/use-theme";
 import { buildShareUrl } from "@/lib/share";
 import {
+  activeSourcePathAtom,
   isCompilingAtom,
   modeAtom,
   optLevelAtom,
@@ -16,6 +17,8 @@ import {
   runButtonTextAtom,
   selectedExampleIndexAtom,
   sourceCodeAtom,
+  sourceRevealAtom,
+  tokenReuseAnnotationsAtom,
   type Mode,
   type OptLevel,
 } from "@/store/atoms";
@@ -76,6 +79,9 @@ export function Toolbar() {
     selectedExampleIndexAtom,
   );
   const setSourceCode = useSetAtom(sourceCodeAtom);
+  const setActiveSourcePath = useSetAtom(activeSourcePathAtom);
+  const setSourceReveal = useSetAtom(sourceRevealAtom);
+  const setAnnotations = useSetAtom(tokenReuseAnnotationsAtom);
   const [mode, setMode] = useAtom(modeAtom);
   const [optLevel, setOptLevel] = useAtom(optLevelAtom);
   const [reuseAcrossCall, setReuseAcrossCall] = useAtom(reuseAcrossCallAtom);
@@ -104,6 +110,9 @@ export function Toolbar() {
     if (!example) return;
     setSelectedExample(index);
     setSourceCode(example.source);
+    setActiveSourcePath("main.rr");
+    setSourceReveal(null);
+    setAnnotations([]);
     setOutput({
       kind: "idle",
       text: "Select a mode and click Run to compile.",
@@ -112,6 +121,20 @@ export function Toolbar() {
 
   const handleModeSelect = (value: Mode) => {
     setMode(value);
+    setSourceReveal(null);
+    setAnnotations([]);
+  };
+
+  const handleOptLevelSelect = (value: OptLevel) => {
+    setOptLevel(value);
+    setSourceReveal(null);
+    setAnnotations([]);
+  };
+
+  const handleReuseAcrossCallChange = (value: boolean) => {
+    setReuseAcrossCall(value);
+    setSourceReveal(null);
+    setAnnotations([]);
   };
 
   return (
@@ -243,7 +266,7 @@ export function Toolbar() {
               {OPT_OPTIONS.map((opt) => (
                 <DropdownMenu.Item
                   key={opt.value}
-                  onSelect={() => setOptLevel(opt.value)}
+                  onSelect={() => handleOptLevelSelect(opt.value)}
                   className={MENU_ITEM_CLASS}
                 >
                   <span className="font-medium text-text-primary flex items-center gap-2">
@@ -279,7 +302,9 @@ export function Toolbar() {
             >
               <DropdownMenu.CheckboxItem
                 checked={reuseAcrossCall}
-                onCheckedChange={(v) => setReuseAcrossCall(!!v)}
+                onCheckedChange={(v) =>
+                  handleReuseAcrossCallChange(!!v)
+                }
                 onSelect={(e) => e.preventDefault()}
                 className={MENU_ITEM_CLASS}
               >

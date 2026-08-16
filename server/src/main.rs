@@ -1,8 +1,13 @@
 mod compile;
 mod config;
+mod remarks;
 mod sandbox;
+mod sources;
 
-use axum::{routing::post, Router};
+use axum::{
+    routing::{get, post},
+    Router,
+};
 use clap::Parser;
 use config::Config;
 use std::net::SocketAddr;
@@ -52,6 +57,7 @@ async fn main() -> anyhow::Result<()> {
 
     let app = Router::new()
         .route("/api/compile", post(compile::handle))
+        .route("/api/sources", get(sources::handle))
         .with_state(cfg)
         .fallback_service(frontend)
         .layer(CorsLayer::permissive());

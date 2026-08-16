@@ -1,6 +1,11 @@
 import { atom } from "jotai";
 import { atomWithStorage } from "jotai/utils";
 import { examples } from "@/data/examples";
+import type {
+  LibrarySource,
+  SourceReveal,
+  TokenReuseAnnotation,
+} from "@/lib/source-types";
 
 // --- Theme ---
 export type Theme = "light" | "dark";
@@ -8,6 +13,12 @@ export const themeAtom = atomWithStorage<Theme>("theme", "dark");
 
 // --- Editor content ---
 export const sourceCodeAtom = atom(examples[0]!.source);
+export const activeSourcePathAtom = atom("main.rr");
+export const librarySourcesAtom = atom<LibrarySource[]>([]);
+export const librarySourcesErrorAtom = atom<string | null>(null);
+export const sourceRevealAtom = atom<SourceReveal | null>(null);
+export const tokenReuseAnnotationsAtom = atom<TokenReuseAnnotation[]>([]);
+export const showFreshAllocationsAtom = atom(false);
 
 // --- Toolbar selections ---
 export const selectedExampleIndexAtom = atom(0);

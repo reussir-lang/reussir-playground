@@ -1,0 +1,45 @@
+import std::collections::pure::hashmap::HashMap;
+import std::hash::Hash;
+import std::hash::Hasher;
+
+pub struct [value] Key {
+    value: i64
+}
+
+struct Payload {
+    value: i64
+}
+
+impl PartialEq for Key {
+    fn eq(self: Self, other: Self) -> bool {
+        self.value == other.value
+    }
+}
+
+impl Eq for Key {}
+
+impl Hash for Key {
+    fn hash<H: Hasher>(self: Self, state: H) -> H {
+        state.write_u64(self.value as u64)
+    }
+}
+
+fn key(value: i64) -> Key {
+    Key { value }
+}
+
+#[ffi(import)]
+fn print_size(value: u64) [{
+    println!("size = {value}");
+}];
+
+#[main]
+pub fn entry() {
+    let replacement = Payload { value: 200 };
+    let map: HashMap<Key, i64> = HashMap::new()
+        .insert(key(1), 10)
+        .insert(key(2), 20)
+        .insert(key(3), 30)
+        .insert(key(2), replacement.value);
+    print_size(map.len())
+}

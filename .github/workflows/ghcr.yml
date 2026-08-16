@@ -44,6 +44,17 @@ jobs:
         id: reussir-nightly
         run: echo "sha=$(git ls-remote https://github.com/reussir-lang/reussir.git refs/tags/nightly | cut -f1)" >> "$GITHUB_OUTPUT"
 
+      - name: Checkout matching Reussir library sources
+        uses: actions/checkout@v4
+        with:
+          repository: reussir-lang/reussir
+          ref: ${{ steps.reussir-nightly.outputs.sha }}
+          path: .reussir-source
+          persist-credentials: false
+
+      - name: Stage core and std sources
+        run: ./scripts/copy-reussir-library.sh .reussir-source .reussir-library "${{ steps.reussir-nightly.outputs.sha }}"
+
       - name: Build and push by digest
         id: build
         uses: docker/build-push-action@v6

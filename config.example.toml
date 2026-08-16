@@ -7,11 +7,15 @@ bind_addr = "127.0.0.1:3000"
 # Nightly toolchain binaries from:
 # https://github.com/reussir-lang/reussir/releases/tag/nightly
 # Relative paths are resolved from the directory containing this file.
-rrc_path = "../reussir-nightly/bin/rrc"
-rene_path = "../reussir-nightly/bin/rene"
+rrc_path = ".reussir-nightly/bin/rrc"
+rene_path = ".reussir-nightly/bin/rene"
+
+# Matching `core` and `std` packages staged from the Reussir checkout with
+# `./scripts/copy-reussir-library.sh`. Only `.rr` files are exposed by the API.
+library_dir = ".reussir-library"
 
 # LLVM's WebAssembly-aware strip tool.
-llvm_strip_path = "../llvm/bin/llvm-strip"
+llvm_strip_path = "/usr/bin/llvm-strip"
 
 # Optional overrides; otherwise resolved from PATH.
 # rustc_path = "../rust-toolchain/bin/rustc"

@@ -3,6 +3,7 @@ bind_addr = "0.0.0.0:3000"
 [compiler]
 rrc_path = "/opt/reussir/bin/rrc"
 rene_path = "/opt/reussir/bin/rene"
+library_dir = "/opt/reussir-playground/library"
 llvm_strip_path = "/usr/bin/llvm-strip"
 rustc_path = "/opt/cargo/bin/rustc"
 cargo_path = "/opt/cargo/bin/cargo"

@@ -6,3 +6,9 @@ config.toml
 /frontend/node_modules/
 /frontend/dist/
 /vendor/
+/.reussir-library/
+/.reussir-source/
+/.reussir-nightly/
+/.reussir-nightly.*/
+/config.local.toml
+/.config.local.*

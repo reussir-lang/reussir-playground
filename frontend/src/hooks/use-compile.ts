@@ -8,6 +8,7 @@ import {
   isCompilingAtom,
   outputAtom,
   outputModeAtom,
+  tokenReuseAnnotationsAtom,
 } from "@/store/atoms";
 import { compileCode, b64ToBytes } from "@/api/compile";
 import { runWasm } from "@/runtime/wasi";
@@ -20,8 +21,10 @@ export function useCompile() {
   const setIsCompiling = useSetAtom(isCompilingAtom);
   const setOutput = useSetAtom(outputAtom);
   const setOutputMode = useSetAtom(outputModeAtom);
+  const setAnnotations = useSetAtom(tokenReuseAnnotationsAtom);
 
   return useCallback(async () => {
+    setAnnotations([]);
     setOutputMode(mode);
     setOutput({
       kind: "loading",
@@ -39,6 +42,8 @@ export function useCompile() {
         });
         return;
       }
+
+      setAnnotations(data.annotations);
 
       if (data.output !== undefined) {
         setOutput({
@@ -87,5 +92,14 @@ export function useCompile() {
     } finally {
       setIsCompiling(false);
     }
-  }, [source, mode, opt, reuseAcrossCall, setIsCompiling, setOutput, setOutputMode]);
+  }, [
+    source,
+    mode,
+    opt,
+    reuseAcrossCall,
+    setAnnotations,
+    setIsCompiling,
+    setOutput,
+    setOutputMode,
+  ]);
 }
