@@ -2,6 +2,15 @@
 
 The root `Dockerfile` downloads the matching Linux artifact from the public
 Reussir `nightly` release, then builds only the playground server and frontend.
+Before building, stage the `core` and `std` sources from the same Reussir
+revision; the runtime image serves them read-only and Rene uses `std` as a path
+dependency:
+
+```bash
+./scripts/setup-local.sh ../reussir
+```
+
+The image build rejects nightlies that predate structured token-reuse reports.
 It supports `linux/amd64` and `linux/arm64`.
 
 ```bash

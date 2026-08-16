@@ -31,6 +31,13 @@ pub struct CompilerConfig {
     /// Path to the `rene` package manager from the same nightly.
     pub rene_path: PathBuf,
 
+    /// Root of the matching source distribution. It must contain the
+    /// read-only `core` and `std` packages under `library_dir/{core,std}`.
+    /// Rene embeds `core`; the playground adds `std` as a path dependency
+    /// and exposes both source trees to the browser.
+    #[serde(default = "defaults::library_dir")]
+    pub library_dir: PathBuf,
+
     /// `llvm-strip` used to remove non-runtime sections before returning WASM.
     pub llvm_strip_path: PathBuf,
 
@@ -120,6 +127,10 @@ mod defaults {
         PathBuf::from("playground-build")
     }
 
+    pub fn library_dir() -> PathBuf {
+        PathBuf::from(".reussir-library")
+    }
+
     pub fn compile_timeout_secs() -> u64 {
         30
     }
@@ -147,6 +158,7 @@ impl Config {
 
         resolve_relative(config_dir, &mut cfg.compiler.rrc_path);
         resolve_relative(config_dir, &mut cfg.compiler.rene_path);
+        resolve_relative(config_dir, &mut cfg.compiler.library_dir);
         resolve_relative(config_dir, &mut cfg.compiler.llvm_strip_path);
         resolve_optional_relative(config_dir, &mut cfg.compiler.rustc_path);
         resolve_optional_relative(config_dir, &mut cfg.compiler.cargo_path);
@@ -170,6 +182,14 @@ impl Config {
             ("compiler.llvm_strip_path", &self.compiler.llvm_strip_path),
         ] {
             anyhow::ensure!(path.is_file(), "{name} does not exist: {}", path.display());
+        }
+        for package in ["core", "std"] {
+            let root = self.compiler.library_dir.join(package);
+            anyhow::ensure!(
+                root.join("rene.ncl").is_file() && root.join("src/lib.rr").is_file(),
+                "compiler.library_dir has no complete {package} package: {}",
+                root.display()
+            );
         }
         std::fs::create_dir_all(&self.compiler.build_dir).with_context(|| {
             format!(

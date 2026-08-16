@@ -1,12 +1,13 @@
 //! `/api/compile` request handler.
 //!
-//! Rene owns executable builds, including the embedded Reussir runtime and
-//! polymorphic FFI. Run mode asks Rene for a `wasm32-wasip1` executable,
-//! strips it with `llvm-strip`, and returns it to the browser. Text modes ask
-//! Rene to prepare the matching runtime/toolchain, then invoke the nightly
-//! `rrc` binary with Rene's reported PolyFFI library directories.
+//! Rene owns the complete package graph: the embedded `core`, the staged
+//! `std` dependency, the runtime, interfaces, and artifact commands. Run mode
+//! consumes Rene's WebAssembly executable. Text modes rewrite Rene's exact
+//! root command to a non-linking emission, retaining every resolved extern and
+//! source root. Both paths return normalized token-reuse annotations.
 
 use crate::config::Config;
+use crate::remarks::{ReneInspect, TokenReuseAnnotation};
 use anyhow::{Context, Result};
 use axum::extract::State;
 use axum::Json;
@@ -49,24 +50,28 @@ pub struct CompileResponse {
     pub wasm: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub annotations: Vec<TokenReuseAnnotation>,
 }
 
 impl CompileResponse {
-    fn text(output: String) -> Self {
+    fn text(output: String, annotations: Vec<TokenReuseAnnotation>) -> Self {
         Self {
             success: true,
             output: Some(output),
             wasm: None,
             error: None,
+            annotations,
         }
     }
 
-    fn wasm(bytes: Vec<u8>) -> Self {
+    fn wasm(bytes: Vec<u8>, annotations: Vec<TokenReuseAnnotation>) -> Self {
         Self {
             success: true,
             output: None,
             wasm: Some(B64.encode(bytes)),
             error: None,
+            annotations,
         }
     }
 
@@ -76,6 +81,7 @@ impl CompileResponse {
             output: None,
             wasm: None,
             error: Some(msg.into()),
+            annotations: Vec::new(),
         }
     }
 }
@@ -103,9 +109,10 @@ pub async fn handle(
 async fn compile_run(cfg: &Config, req: &CompileRequest, opt: &str) -> Result<CompileResponse> {
     // Rene uses an exclusive redb database in the shared build directory.
     let rene_guard = RENE_LOCK.lock().await;
-    let rene_cli = detect_rene_cli(cfg).await?;
-    let package = PackageDir::new(cfg, &req.source, opt, req.reuse_across_call, true, rene_cli)?;
-    let output = run_rene(cfg, &package, true, rene_cli).await?;
+    let package = PackageDir::new(cfg, &req.source, opt, req.reuse_across_call, true)?;
+    let output = run_rene(cfg, &package, true).await?;
+    let inspect = inspect_rene(cfg, &package).await?;
+    let annotations = inspect.load_annotations(package.name(), &cfg.compiler.build_dir)?;
     drop(rene_guard);
     let artifact = output
         .lines()
@@ -117,12 +124,17 @@ async fn compile_run(cfg: &Config, req: &CompileRequest, opt: &str) -> Result<Co
         .context("rene returned an artifact outside compiler.build_dir")?;
 
     let stripped = package.root().join("playground.stripped.wasm");
-    let args = [
-        OsStr::new("--strip-all"),
-        OsStr::new("-o"),
-        stripped.as_os_str(),
-        artifact.as_os_str(),
-    ];
+    std::fs::copy(&artifact, &stripped).with_context(|| {
+        format!(
+            "failed to copy {} to {} before stripping",
+            artifact.display(),
+            stripped.display()
+        )
+    })?;
+    // GNU strip and LLVM strip both support stripping in place. LLVM's
+    // objcopy-based wrapper is not consistent across distributions about
+    // accepting `-o`, so avoid the output-path extension entirely.
+    let args = [OsStr::new("--strip-all"), stripped.as_os_str()];
     let strip_out = run_sandboxed(
         cfg,
         &cfg.compiler.llvm_strip_path,
@@ -135,36 +147,16 @@ async fn compile_run(cfg: &Config, req: &CompileRequest, opt: &str) -> Result<Co
 
     let wasm = std::fs::read(&stripped)
         .with_context(|| format!("stripped WASM not found at {}", stripped.display()))?;
-    Ok(CompileResponse::wasm(wasm))
+    Ok(CompileResponse::wasm(wasm, annotations))
 }
 
 async fn compile_text(cfg: &Config, req: &CompileRequest, opt: &str) -> Result<CompileResponse> {
     // Rene uses an exclusive redb database in the shared build directory.
     let rene_guard = RENE_LOCK.lock().await;
-    let rene_cli = detect_rene_cli(cfg).await?;
-    let package = PackageDir::new(
-        cfg,
-        &req.source,
-        opt,
-        req.reuse_across_call,
-        false,
-        rene_cli,
-    )?;
-
-    // A target-less Rene build bakes/reuses reussir-rt and prints exactly the
-    // directories rrc needs for PolyFFI compilation, one per stdout line.
-    let libdir_output = run_rene(cfg, &package, false, rene_cli).await?;
-    drop(rene_guard);
-    let libdirs: Vec<PathBuf> = libdir_output
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .map(PathBuf::from)
-        .collect();
-    anyhow::ensure!(
-        !libdirs.is_empty(),
-        "rene returned no PolyFFI library directories"
-    );
+    let package = PackageDir::new(cfg, &req.source, opt, req.reuse_across_call, false)?;
+    run_rene(cfg, &package, false).await?;
+    let inspect = inspect_rene(cfg, &package).await?;
+    let annotations = inspect.load_annotations(package.name(), &cfg.compiler.build_dir)?;
 
     let (emit, extension) = match req.mode.as_str() {
         "llvm-ir" => ("llvm-ir", "ll"),
@@ -173,26 +165,7 @@ async fn compile_text(cfg: &Config, req: &CompileRequest, opt: &str) -> Result<C
         _ => unreachable!(),
     };
     let output_path = package.root().join(format!("output.{extension}"));
-    let mut args: Vec<OsString> = vec![
-        package.source().as_os_str().to_owned(),
-        OsString::from("--package-name"),
-        OsString::from(package.name()),
-        OsString::from("-o"),
-        output_path.as_os_str().to_owned(),
-        OsString::from("--emit"),
-        OsString::from(emit),
-        OsString::from("-O"),
-        OsString::from(opt),
-        OsString::from("--target-triple"),
-        OsString::from(TARGET),
-    ];
-    if req.reuse_across_call {
-        args.push(OsString::from("--reuse-across-call"));
-    }
-    for libdir in &libdirs {
-        args.push(OsString::from("--polyffi-libdir"));
-        args.push(libdir.as_os_str().to_owned());
-    }
+    let args = inspect.text_command(package.name(), emit, &output_path)?;
 
     let out = run_sandboxed(
         cfg,
@@ -203,10 +176,11 @@ async fn compile_text(cfg: &Config, req: &CompileRequest, opt: &str) -> Result<C
     .await
     .context("failed to run rrc")?;
     ensure_success("rrc", &out)?;
+    drop(rene_guard);
 
     let text = std::fs::read_to_string(&output_path)
         .with_context(|| format!("rrc output not found at {}", output_path.display()))?;
-    Ok(CompileResponse::text(text))
+    Ok(CompileResponse::text(text, annotations))
 }
 
 struct PackageDir {
@@ -214,7 +188,6 @@ struct PackageDir {
     root: PathBuf,
     name: String,
     manifest: PathBuf,
-    source: PathBuf,
 }
 
 impl PackageDir {
@@ -224,7 +197,6 @@ impl PackageDir {
         opt: &str,
         reuse_across_call: bool,
         executable: bool,
-        rene_cli: ReneCli,
     ) -> Result<Self> {
         let requests = cfg.compiler.build_dir.join("requests");
         std::fs::create_dir_all(&requests)
@@ -245,22 +217,22 @@ impl PackageDir {
         let source_path = source_dir.join("lib.rr");
         std::fs::write(&source_path, source).context("failed to write Reussir source")?;
 
-        let targets = if executable {
-            format!("\n  targets.{name} = {{ kind = 'executable }},")
+        let target_kind = if executable {
+            "executable"
         } else {
-            String::new()
+            "staticlib"
         };
-        let target_profile = match rene_cli {
-            ReneCli::Legacy => format!("\n    target_triple = \"{TARGET}\","),
-            ReneCli::Modern => String::new(),
-        };
+        let std_path = cfg.compiler.library_dir.join("std");
+        let std_path = serde_json::to_string(&std_path.to_string_lossy())
+            .context("cannot encode std package path")?;
         let manifest_text = format!(
             r#"{{
-  package = {{ name = "{name}", version = "0.1.0" }},{targets}
+  package = {{ name = "{name}", version = "0.1.0" }},
+  dependencies.std = {{ path = {std_path}, version = "^0.1" }},
+  targets.{name} = {{ kind = '{target_kind} }},
   profiles.{PROFILE} = {{
     opt = "{opt}",
     debug = false,
-    {target_profile}
     reuse_across_call = {reuse_across_call},
   }},
 }}
@@ -274,7 +246,6 @@ impl PackageDir {
             root,
             name,
             manifest,
-            source: source_path,
         })
     }
 
@@ -282,47 +253,12 @@ impl PackageDir {
         &self.root
     }
 
-    fn source(&self) -> &Path {
-        &self.source
-    }
-
     fn name(&self) -> &str {
         &self.name
     }
 }
 
-#[derive(Clone, Copy)]
-enum ReneCli {
-    /// Nightlies before machine targets moved to `--target <TRIPLE>`.
-    Legacy,
-    /// Current Rene: `--target <TRIPLE>` selects the machine target.
-    Modern,
-}
-
-async fn detect_rene_cli(cfg: &Config) -> Result<ReneCli> {
-    let out = run_sandboxed(
-        cfg,
-        &cfg.compiler.rene_path,
-        ["build", "--help"],
-        Duration::from_secs(cfg.compiler.compile_timeout_secs),
-    )
-    .await
-    .context("failed to inspect rene CLI")?;
-    ensure_success("rene --help", &out)?;
-    let help = String::from_utf8_lossy(&out.stdout);
-    Ok(if help.contains("--bin <") {
-        ReneCli::Modern
-    } else {
-        ReneCli::Legacy
-    })
-}
-
-async fn run_rene(
-    cfg: &Config,
-    package: &PackageDir,
-    executable: bool,
-    rene_cli: ReneCli,
-) -> Result<String> {
+async fn run_rene(cfg: &Config, package: &PackageDir, executable: bool) -> Result<String> {
     let mut args: Vec<OsString> = vec![
         OsString::from("build"),
         OsString::from("--manifest-path"),
@@ -331,18 +267,12 @@ async fn run_rene(
         cfg.compiler.build_dir.as_os_str().to_owned(),
         OsString::from("--profile"),
         OsString::from(PROFILE),
+        OsString::from("--target"),
+        OsString::from(TARGET),
     ];
-    match rene_cli {
-        ReneCli::Legacy if executable => {
-            args.push(OsString::from("--target"));
-            args.push(OsString::from(package.name()));
-        }
-        ReneCli::Legacy => {}
-        ReneCli::Modern => {
-            args.push(OsString::from("--target"));
-            args.push(OsString::from(TARGET));
-        }
-    }
+    args.push(OsString::from(if executable { "--bin" } else { "--lib" }));
+    args.push(OsString::from(package.name()));
+    args.push(OsString::from("--token-reuse-remarks"));
     let out = run_sandboxed(
         cfg,
         &cfg.compiler.rene_path,
@@ -353,6 +283,33 @@ async fn run_rene(
     .context("failed to run rene")?;
     ensure_success("rene", &out)?;
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+async fn inspect_rene(cfg: &Config, package: &PackageDir) -> Result<ReneInspect> {
+    let args: Vec<OsString> = vec![
+        OsString::from("inspect"),
+        OsString::from("--manifest-path"),
+        package.manifest.as_os_str().to_owned(),
+        OsString::from("--build-dir"),
+        cfg.compiler.build_dir.as_os_str().to_owned(),
+        OsString::from("--profile"),
+        OsString::from(PROFILE),
+        OsString::from("--target"),
+        OsString::from(TARGET),
+        OsString::from("--frozen"),
+        OsString::from("--commands"),
+        OsString::from("--token-reuse-remarks"),
+    ];
+    let out = run_sandboxed(
+        cfg,
+        &cfg.compiler.rene_path,
+        args,
+        Duration::from_secs(cfg.compiler.compile_timeout_secs),
+    )
+    .await
+    .context("failed to inspect Rene's command plan")?;
+    ensure_success("rene inspect", &out)?;
+    serde_json::from_slice(&out.stdout).context("rene inspect returned invalid JSON")
 }
 
 async fn run_sandboxed<I, S>(
@@ -385,6 +342,7 @@ where
             "REUSSIR_CARGO",
             resolve_program("cargo", cfg.compiler.cargo_path.as_deref())?,
         )
+        .env("REUSSIR_RRC", &cfg.compiler.rrc_path)
         .env("PATH", tool_path(cfg)?)
         .current_dir(&cfg.compiler.build_dir)
         .kill_on_drop(true);
@@ -445,6 +403,7 @@ fn tool_path(cfg: &Config) -> Result<OsString> {
 
 fn tool_ro_paths(cfg: &Config) -> Vec<PathBuf> {
     let mut paths = cfg.compiler.toolchain_ro_paths.clone();
+    paths.push(cfg.compiler.library_dir.clone());
     for program in [
         &cfg.compiler.rrc_path,
         &cfg.compiler.rene_path,
@@ -492,7 +451,8 @@ mod tests {
 
     #[test]
     fn response_omits_unused_payloads() {
-        let json = serde_json::to_value(CompileResponse::text("ok".to_owned())).unwrap();
+        let json =
+            serde_json::to_value(CompileResponse::text("ok".to_owned(), Vec::new())).unwrap();
         assert_eq!(json["output"], "ok");
         assert!(json.get("wasm").is_none());
         assert!(json.get("error").is_none());

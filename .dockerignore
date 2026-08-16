@@ -1,0 +1,13 @@
+.git
+.agents
+.codex
+.reussir-source
+.reussir-nightly
+.reussir-nightly.*
+.config.local.*
+config.toml
+config.local.toml
+playground-build
+target
+frontend/node_modules
+frontend/dist

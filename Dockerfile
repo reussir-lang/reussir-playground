@@ -44,8 +44,8 @@ RUN echo "nightly=${REUSSIR_NIGHTLY_SHA}" \
     && mkdir -p /opt/reussir \
     && tar -xJf /tmp/reussir-nightly.tar.xz --strip-components=1 -C /opt/reussir \
     && rm /tmp/reussir-nightly.tar.xz \
-    && /opt/reussir/bin/rrc --help >/dev/null \
-    && /opt/reussir/bin/rene --help >/dev/null
+    && /opt/reussir/bin/rrc --help | grep -q -- "--token-reuse-remarks" \
+    && /opt/reussir/bin/rene build --help | grep -q -- "--token-reuse-remarks"
 
 # ---------------------------------------------------------------------------
 # Stage 2: Build the Rust server
@@ -121,6 +121,7 @@ RUN ln -s /opt/reussir/bin/rrc /usr/local/bin/rrc \
     && ln -s /opt/reussir/bin/rene /usr/local/bin/rene
 
 COPY --from=frontend-builder /workspace/frontend/dist frontend/dist
+COPY .reussir-library library
 COPY docker/config.landlock.toml /etc/reussir-playground/config.toml
 
 RUN mkdir -p \
@@ -130,7 +131,8 @@ RUN mkdir -p \
       /var/lib/reussir-playground \
       /tmp/reussir-playground \
       /opt/reussir-playground \
-    && chmod -R a+rX /opt/reussir /opt/rustup /opt/cargo
+    && chmod -R a+rX /opt/reussir /opt/rustup /opt/cargo /opt/reussir-playground/library \
+    && chmod -R a-w /opt/reussir-playground/library
 
 ENV TMPDIR=/tmp/reussir-playground
 ENV RUST_LOG=info
